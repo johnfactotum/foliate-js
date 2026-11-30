@@ -735,10 +735,12 @@ export class Paginator extends HTMLElement {
         const marginalDivisor = vertical
             ? Math.min(2, Math.ceil(width / maxInlineSize))
             : divisor
+        // Horizontal marginalia follow the current section's column order.
+        const marginalRTL = vertical ? this.bookDir === 'rtl' : rtl
         const marginalStyle = {
             gridTemplateColumns: `repeat(${marginalDivisor}, 1fr)`,
             gap: `${gap}px`,
-            direction: this.bookDir === 'rtl' ? 'rtl' : 'ltr',
+            direction: marginalRTL ? 'rtl' : 'ltr',
         }
         Object.assign(this.#header.style, marginalStyle)
         Object.assign(this.#footer.style, marginalStyle)
