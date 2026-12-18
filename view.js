@@ -4,6 +4,8 @@ import { Overlayer } from './overlayer.js'
 import { textWalker } from './text-walker.js'
 
 const SEARCH_PREFIX = 'foliate-search:'
+const SVG_NS = 'http://www.w3.org/2000/svg'
+const XLINK_NS = 'http://www.w3.org/1999/xlink'
 
 const isZip = async file => {
     const arr = new Uint8Array(await file.slice(0, 4).arrayBuffer())
@@ -351,10 +353,12 @@ export class View extends HTMLElement {
         const { book } = this
         const section = book.sections[index]
         doc.addEventListener('click', e => {
-            const a = e.target.closest('a[href]')
+            const a = e.target.closest('a[*|href]')
             if (!a) return
+            const href_ = a.getAttribute('href') ?? (a.namespaceURI === SVG_NS
+                ? a.getAttributeNS(XLINK_NS, 'href') : null)
+            if (href_ == null) return
             e.preventDefault()
-            const href_ = a.getAttribute('href')
             const href = section?.resolveHref?.(href_) ?? href_
             if (book?.isExternal?.(href))
                 Promise.resolve(this.#emit('external-link', { a, href_ }, true))
