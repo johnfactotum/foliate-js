@@ -11,6 +11,20 @@ const blockTags = new Set([
     'main', 'math', 'nav', 'ol', 'p', 'pre', 'section', 'tr',
 ])
 
+// ruby annotations (e.g. furigana or bopomofo) are pronunciation guides;
+// reading them aloud would say the word twice
+const annotationTags = new Set(['rt', 'rp', 'rtc'])
+
+const acceptNode = node => {
+    if (node.nodeType === 1) {
+        const name = node.localName.toLowerCase()
+        if (name === 'script' || name === 'style' || annotationTags.has(name))
+            return NodeFilter.FILTER_REJECT
+        return NodeFilter.FILTER_SKIP
+    }
+    return NodeFilter.FILTER_ACCEPT
+}
+
 const getLang = el => {
     const x = el.lang || el?.getAttributeNS?.(NS.XML, 'lang')
     return x ? x : el.parentElement ? getLang(el.parentElement) : null
@@ -57,6 +71,8 @@ const fragmentToSSML = (fragment, inherited) => {
 
         let el
         const nodeName = node.nodeName.toLowerCase()
+        // nodeName keeps a namespace prefix in XHTML (e.g. `h:rt`)
+        if (annotationTags.has(node.localName?.toLowerCase())) return
         if (nodeName === 'foliate-mark') {
             el = ssml.createElementNS(NS.SSML, 'mark')
             el.setAttribute('name', node.dataset.name)
@@ -106,8 +122,8 @@ const getFragmentWithMarks = (range, textWalker, granularity) => {
     // we need ranges on both the original document (for highlighting)
     // and the document fragment (for inserting marks)
     // so unfortunately need to do it twice, as you can't copy the ranges
-    const entries = [...textWalker(range, segmenter)]
-    const fragmentEntries = [...textWalker(fragment, segmenter)]
+    const entries = [...textWalker(range, segmenter, acceptNode)]
+    const fragmentEntries = [...textWalker(fragment, segmenter, acceptNode)]
 
     for (const [name, range] of fragmentEntries) {
         const mark = document.createElement('foliate-mark')
