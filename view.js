@@ -588,9 +588,40 @@ export class View extends HTMLElement {
         this.tts = new TTS(doc, textWalker, highlight || (range =>
             this.renderer.scrollToAnchor(range, true)), granularity)
     }
-    startMediaOverlay() {
+    startMediaOverlay(href = null) {
+        if (typeof href === 'string') return this.#startMediaOverlayAt(href)
         const { index } = this.renderer.getContents()[0]
         return this.mediaOverlay.start(index)
+    }
+    // EPUB href or a fragment in the current section. Resolve to the matched
+    // SMIL text href (not a guarantee of playback), or null without falling through.
+    async #startMediaOverlayAt(href) {
+        const { book, mediaOverlay } = this
+        const contents = this.renderer.getContents()
+        if (href.startsWith('#'))
+            href = book.sections[contents[0]?.index]?.resolveHref(href)
+        if (!href || href.endsWith('#')) return null
+        const { index, anchor } = this.resolveNavigation(href) ?? {}
+        const section = book.sections[index]
+        if (!section?.mediaOverlay) return null
+        const doc = contents.find(x => x.index === index)?.doc
+            ?? await section.createDocument()
+        const target = anchor(doc)
+        // A path without a fragment resolves to 0. A missing ID resolves to null.
+        if (target !== 0 && !target?.contains) return null
+        if (this.mediaOverlay !== mediaOverlay) return null
+
+        mediaOverlay.stop()
+        let match = null
+        await mediaOverlay.start(index, ({ text }) => {
+            const clip = book.resolveHref(text)?.anchor(doc)
+            if (!clip) return false
+            // Match a timed element, a container, or a cue within a timed group.
+            if (target && !target.contains(clip) && !clip.contains(target)) return false
+            match = text
+            return true
+        })
+        return match
     }
 }
 
