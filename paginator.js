@@ -441,6 +441,7 @@ export class Paginator extends HTMLElement {
     #anchor = 0 // anchor view to a fraction (0-1), Range, or Element
     #justAnchored = false
     #locked = false // while true, prevent any further navigation
+    #turningSection = false // excludes the page-turn cooldown
     #styles
     #styleMap = new WeakMap()
     #mediaQuery = matchMedia('(prefers-color-scheme: dark)')
@@ -802,6 +803,8 @@ export class Paginator extends HTMLElement {
             element[scrollProp] + delta))
     }
     snap(vx, vy) {
+        if (this.#turningSection) return
+        const view = this.#view
         const velocity = this.#vertical ? vy : vx
         const [offset, a, b] = this.#scrollBounds
         const { start, end, pages, size } = this
@@ -814,7 +817,7 @@ export class Paginator extends HTMLElement {
 
         this.#scrollToPage(page, 'snap').then(() => {
             const dir = page <= 0 ? -1 : page >= pages - 1 ? 1 : null
-            if (dir) return this.#goTo({
+            if (dir && view === this.#view && !this.#turningSection) return this.#goTo({
                 index: this.#adjacentIndex(dir),
                 anchor: dir < 0 ? () => 1 : () => 0,
             })
@@ -857,8 +860,9 @@ export class Paginator extends HTMLElement {
         // XXX: Firefox seems to report scale as 1... sometimes...?
         // at this point I'm basically throwing `requestAnimationFrame` at
         // anything that doesn't work
+        const view = this.#view
         requestAnimationFrame(() => {
-            if (globalThis.visualViewport.scale === 1)
+            if (view === this.#view && globalThis.visualViewport.scale === 1)
                 this.snap(this.#touchState.vx, this.#touchState.vy)
         })
     }
@@ -1024,6 +1028,13 @@ export class Paginator extends HTMLElement {
         const resolved = await target
         if (this.#canGoToIndex(resolved.index)) return this.#goTo(resolved)
     }
+    #scrollPageBy(dir) {
+        const page = this.page + dir
+        const shouldGo = dir < 0 ? page <= 0 : page >= this.pages - 1
+        // A boundary turn owns the next section, even during the scroll animation.
+        this.#turningSection = shouldGo
+        return this.#scrollToPage(page, 'page', true).then(() => shouldGo)
+    }
     #scrollPrev(distance) {
         if (!this.#view) return true
         if (this.scrolled) {
@@ -1032,8 +1043,7 @@ export class Paginator extends HTMLElement {
             return true
         }
         if (this.atStart) return
-        const page = this.page - 1
-        return this.#scrollToPage(page, 'page', true).then(() => page <= 0)
+        return this.#scrollPageBy(-1)
     }
     #scrollNext(distance) {
         if (!this.#view) return true
@@ -1043,9 +1053,7 @@ export class Paginator extends HTMLElement {
             return true
         }
         if (this.atEnd) return
-        const page = this.page + 1
-        const pages = this.pages
-        return this.#scrollToPage(page, 'page', true).then(() => page >= pages - 1)
+        return this.#scrollPageBy(1)
     }
     get atStart() {
         return this.#adjacentIndex(-1) == null && this.page <= 1
@@ -1066,6 +1074,7 @@ export class Paginator extends HTMLElement {
             index: this.#adjacentIndex(dir),
             anchor: prev ? () => 1 : () => 0,
         })
+        this.#turningSection = false
         if (shouldGo || !this.hasAttribute('animated')) await wait(100)
         this.#locked = false
     }
