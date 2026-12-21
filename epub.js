@@ -83,16 +83,47 @@ const childGetter = (doc, ns) => {
     const f = useNS
         ? (el, name) => el => el.namespaceURI === ns && el.localName === name
         : (el, name) => el => el.localName === name
+    // iterate `children` directly instead of copying it into an array on every call
     return {
-        $: (el, name) => [...el.children].find(f(el, name)),
-        $$: (el, name) => [...el.children].filter(f(el, name)),
+        $: (el, name) => {
+            const match = f(el, name)
+            for (const child of el.children) if (match(child)) return child
+        },
+        $$: (el, name) => {
+            const match = f(el, name)
+            const result = []
+            for (const child of el.children) if (match(child)) result.push(child)
+            return result
+        },
         $$$: useNS
             ? (el, name) => [...el.getElementsByTagNameNS(ns, name)]
             : (el, name) => [...el.getElementsByTagName(name)],
     }
 }
 
+// a path made only of characters that `URL` leaves as they are,
+// with no empty, `.`, or `..` segments
+const isPlainPath = str => str.split('/')
+    .every(seg => /^(?!\.\.?$)[A-Za-z0-9_.~-]+$/.test(seg))
+
+// resolve a plain relative path against a plain base without creating a `URL`;
+// this gives the same result as below, and is much faster for books with many files
+// returns null if either is not plain
+const resolvePlainURL = (url, relativeTo) => {
+    if (typeof url !== 'string' || typeof relativeTo !== 'string') return null
+    const i = url.indexOf('#')
+    const path = i < 0 ? url : url.slice(0, i)
+    const hash = i < 0 ? '' : url.slice(i)
+    if (hash && !/^#[A-Za-z0-9_.~-]*$/.test(hash)) return null
+    if (!isPlainPath(relativeTo)) return null
+    if (!path) return hash ? relativeTo + hash : null
+    if (!isPlainPath(path)) return null
+    return relativeTo.slice(0, relativeTo.lastIndexOf('/') + 1) + path + hash
+}
+
 const resolveURL = (url, relativeTo) => {
+    const plain = resolvePlainURL(url, relativeTo)
+    if (plain != null) return plain
     try {
         if (relativeTo.includes(':')) return new URL(url, relativeTo)
         // the base needs to be a valid URL, so set a base URL and then remove it
