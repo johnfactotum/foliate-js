@@ -970,6 +970,8 @@ export class Paginator extends HTMLElement {
     }
     async #display(promise) {
         const { index, src, anchor, onLoad, select } = await promise
+        // section failed to load; stay in the current one
+        if (index == null) return this.#leaveBlankPage()
         this.#index = index
         const hasFocus = this.#view?.document?.hasFocus()
         if (src) {
@@ -997,6 +999,13 @@ export class Paginator extends HTMLElement {
         await this.scrollToAnchor((typeof anchor === 'function'
             ? anchor(this.#view.document) : anchor) ?? 0, select)
         if (hasFocus) this.focusView()
+    }
+    // turning past the edge of a section scrolls to a blank page first
+    async #leaveBlankPage() {
+        if (!this.#view || this.scrolled) return
+        const { page, pages } = this
+        const textPage = Math.max(1, Math.min(pages - 2, page))
+        if (page !== textPage) await this.#scrollToPage(textPage, 'page')
     }
     #canGoToIndex(index) {
         return index >= 0 && index <= this.sections.length - 1
