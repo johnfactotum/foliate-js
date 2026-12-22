@@ -35,6 +35,7 @@ export class FixedLayout extends HTMLElement {
     #observer = new ResizeObserver(() => this.#render())
     #spreads
     #index = -1
+    #shownIndex = -1 // differs from `#index` while a spread is loading
     defaultViewport
     spread
     #portrait = false
@@ -270,19 +271,34 @@ export class FixedLayout extends HTMLElement {
         }
         this.#index = index
         const spread = this.#spreads[index]
-        if (spread.center) {
-            const index = this.book.sections.indexOf(spread.center)
-            const src = await spread.center?.load?.()
-            await this.#showSpread({ center: { index, src } })
-        } else {
-            const indexL = this.book.sections.indexOf(spread.left)
-            const indexR = this.book.sections.indexOf(spread.right)
-            const srcL = await spread.left?.load?.()
-            const srcR = await spread.right?.load?.()
-            const left = { index: indexL, src: srcL }
-            const right = { index: indexR, src: srcR }
-            await this.#showSpread({ left, right, side })
+        let frames, loadedLeft
+        try {
+            if (spread.center) {
+                const index = this.book.sections.indexOf(spread.center)
+                const src = await spread.center?.load?.()
+                frames = { center: { index, src } }
+            } else {
+                const indexL = this.book.sections.indexOf(spread.left)
+                const indexR = this.book.sections.indexOf(spread.right)
+                const srcL = await spread.left?.load?.()
+                loadedLeft = spread.left
+                const srcR = await spread.right?.load?.()
+                const left = { index: indexL, src: srcL }
+                const right = { index: indexR, src: srcR }
+                frames = { left, right, side }
+            }
+        } catch (e) {
+            console.warn(e)
+            console.warn(new Error(`Failed to load spread ${index}`))
+            if (index !== this.#shownIndex) loadedLeft?.unload?.()
+            // go back to the spread on screen, unless there is a newer move
+            if (index === this.#index) this.#index = this.#shownIndex
+            return
         }
+        // if a newer move has failed, this is where the reader is now
+        if (this.#index === this.#shownIndex) this.#index = index
+        this.#shownIndex = index
+        await this.#showSpread(frames)
         this.#reportLocation(reason)
     }
     async select(target) {
