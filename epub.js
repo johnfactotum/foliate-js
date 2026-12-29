@@ -174,8 +174,13 @@ const getMetadata = opf => {
     const { $ } = childGetter(opf, NS.OPF)
     const $metadata = $(opf.documentElement, 'metadata')
 
+    // EPUB 2 allows metadata inside these deprecated wrappers.
+    const children = [...$metadata.children].flatMap(el =>
+        el.namespaceURI === NS.OPF && ['dc-metadata', 'x-metadata'].includes(el.localName)
+            ? [...el.children] : [el])
+
     // first pass: convert to JS objects
-    const els = Object.groupBy($metadata.children, el =>
+    const els = Object.groupBy(children, el =>
         el.namespaceURI === NS.DC ? 'dc'
         : el.namespaceURI === NS.OPF && el.localName === 'meta' ?
             (el.hasAttribute('name') ? 'legacyMeta' : 'meta') : '')
@@ -203,7 +208,7 @@ const getMetadata = opf => {
         if (!els) return null
         return Object.groupBy(els.map(parse), x => x.property)
     }
-    const dc = Object.fromEntries(Object.entries(Object.groupBy(els.dc, el => el.localName))
+    const dc = Object.fromEntries(Object.entries(Object.groupBy(els.dc ?? [], el => el.localName))
         .map(([name, els]) => [name, els.map(parse)]))
     const properties = getProperties() ?? {}
     const legacyMeta = Object.fromEntries(els.legacyMeta?.map(el =>
