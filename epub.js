@@ -643,6 +643,8 @@ class Resources {
             .map(getAttributes('href', 'id', 'media-type', 'properties', 'media-overlay'))
             .map(item => {
                 item.href = resolveHref(item.href)
+                // EPUB 2 also permits the deprecated OEB media type for XHTML.
+                if (item.mediaType === 'text/x-oeb1-document') item.mediaType = MIME.XHTML
                 item.properties = item.properties?.split(/\s/)
                 return item
             })
