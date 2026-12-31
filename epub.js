@@ -92,6 +92,12 @@ const childGetter = (doc, ns) => {
     }
 }
 
+// Keep %23 distinct from both a fragment delimiter and a literal %23 in a
+// filename (%2523 in a URL). Decode these escapes only at the file boundary.
+const decodePath = path => decodeURI(path.replaceAll('%25', '%2525'))
+const fileName = path => typeof path === 'string'
+    ? path.replace(/%23|%25/g, decodeURIComponent) : path
+
 const resolveURL = (url, relativeTo) => {
     try {
         if (relativeTo.includes(':')) return new URL(url, relativeTo)
@@ -99,7 +105,9 @@ const resolveURL = (url, relativeTo) => {
         const root = 'https://invalid.invalid/'
         const obj = new URL(url, root + relativeTo)
         obj.search = ''
-        return decodeURI(obj.href.replace(root, ''))
+        const { hash } = obj
+        obj.hash = ''
+        return decodePath(obj.href.replace(root, '')) + decodeURI(hash)
     } catch(e) {
         console.warn(e)
         return url
@@ -314,7 +322,7 @@ const getMetadata = opf => {
 
 const parseNav = (doc, resolve = f => f) => {
     const { $, $$, $$$ } = childGetter(doc, NS.XHTML)
-    const resolveHref = href => href ? decodeURI(resolve(href)) : null
+    const resolveHref = href => href ? resolve(href) : null
     const parseLI = getType => $li => {
         const $a = $($li, 'a') ?? $($li, 'span')
         const $ol = $($li, 'ol')
@@ -345,7 +353,7 @@ const parseNav = (doc, resolve = f => f) => {
 
 const parseNCX = (doc, resolve = f => f) => {
     const { $, $$ } = childGetter(doc, NS.NCX)
-    const resolveHref = href => href ? decodeURI(resolve(href)) : null
+    const resolveHref = href => href ? resolve(href) : null
     const parseItem = el => {
         const $label = $(el, 'navLabel')
         const $content = $(el, 'content')
@@ -934,9 +942,9 @@ export class EPUB {
     #loader
     #encryption
     constructor({ loadText, loadBlob, getSize, sha1 }) {
-        this.loadText = loadText
-        this.loadBlob = loadBlob
-        this.getSize = getSize
+        this.loadText = href => loadText(fileName(href))
+        this.loadBlob = (href, type) => loadBlob(fileName(href), type)
+        this.getSize = href => getSize(fileName(href))
         this.#encryption = new Encryption(deobfuscators(sha1))
     }
     async #loadXML(uri) {
@@ -958,7 +966,8 @@ ${doc.querySelector('parsererror').innerText}`)
             .filter(file => file.mediaType === 'application/oebps-package+xml')
 
         if (!opfs.length) throw new Error('No package document defined in container')
-        const opfPath = opfs[0].fullPath
+        // The container stores the package's raw file name.
+        const opfPath = opfs[0].fullPath?.replaceAll('%', '%25').replaceAll('#', '%23')
         const opf = await this.#loadXML(opfPath)
         if (!opf) throw new Error('Failed to load package document')
 
@@ -1047,7 +1056,7 @@ ${doc.querySelector('parsererror').innerText}`)
     }
     resolveHref(href) {
         const [path, hash] = href.split('#')
-        const item = this.resources.getItemByHref(decodeURI(path))
+        const item = this.resources.getItemByHref(decodePath(path))
         if (!item) return null
         const index = this.resources.spine.findIndex(({ idref }) => idref === item.id)
         const anchor = hash ? doc => getHTMLFragment(doc, hash) : () => 0
