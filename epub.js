@@ -551,14 +551,19 @@ class MediaOverlay extends EventTarget {
     }
 }
 
-const isUUID = /([0-9a-f]{8})-([0-9a-f]{4})-([0-9a-f]{4})-([0-9a-f]{4})-([0-9a-f]{12})/
+const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 const getUUID = opf => {
+    // A retailer identifier may also be a UUID and precede the package identifier.
+    const primary = opf.documentElement.getAttribute('unique-identifier')
+    let fallback = ''
     for (const el of opf.getElementsByTagNameNS(NS.DC, 'identifier')) {
-        const [id] = getElementText(el).split(':').slice(-1)
-        if (isUUID.test(id)) return id
+        const id = getElementText(el).split(':').at(-1)
+        if (!isUUID.test(id)) continue
+        if (primary && el.getAttribute('id') === primary) return id
+        fallback ||= id
     }
-    return ''
+    return fallback
 }
 
 const getIdentifier = opf => getElementText(
